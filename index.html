@@ -1,0 +1,1691 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>极简记工时</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --primary: #1f6db2;
+      --primary-dark: #185791;
+      --bg: #f5f6f8;
+      --card: #ffffff;
+      --text: #111827;
+      --muted: #6b7280;
+    }
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Inter", sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      padding-bottom: calc(74px + env(safe-area-inset-bottom));
+      overflow-x: hidden;
+    }
+    .safe-top {
+      padding-top: env(safe-area-inset-top);
+    }
+    .safe-bottom {
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    /* 隐藏滚动条但保留滚动 */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    /* 平滑弹窗 */
+    .sheet-enter {
+      animation: sheetUp 0.22s ease-out;
+    }
+    @keyframes sheetUp {
+      from { transform: translateY(100%); opacity: 0.7; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .fade-in {
+      animation: fadeIn 0.18s ease-out;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: scale(0.96); }
+      to { opacity: 1; transform: scale(1); }
+    }
+    /* 日历格子 */
+    .cal-cell {
+      min-height: 68px;
+      border-radius: 12px;
+      transition: background-color 0.15s ease;
+    }
+    .cal-cell.selected {
+      background-color: #e8f1fb;
+      box-shadow: inset 0 0 0 1.5px rgba(31, 109, 178, 0.25);
+    }
+    .cal-bar {
+      font-size: 11px;
+      line-height: 17px;
+      border-radius: 5px;
+      font-weight: 600;
+      padding: 1px 4px;
+      width: 100%;
+      text-align: center;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    .bar-work { background-color: #2171b5; color: #fff; }
+    .bar-rest { background-color: #4b4776; color: #fff; }
+    .bar-leave { background-color: #d97706; color: #fff; }
+    /* 开关样式 */
+    .toggle-switch {
+      position: relative;
+      display: inline-block;
+      width: 44px;
+      height: 24px;
+    }
+    .toggle-switch input { opacity: 0; width: 0; height: 0; }
+    .toggle-slider {
+      position: absolute; cursor: pointer; inset: 0;
+      background-color: #d1d5db; transition: .2s; border-radius: 999px;
+    }
+    .toggle-slider:before {
+      position: absolute; content: ""; height: 18px; width: 18px;
+      left: 3px; bottom: 3px; background-color: white;
+      transition: .2s; border-radius: 50%;
+    }
+    input:checked + .toggle-slider { background-color: #1f6db2; }
+    input:checked + .toggle-slider:before { transform: translateX(20px); }
+    /* Toast */
+    #toast {
+      position: fixed;
+      top: 18%;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(17, 24, 39, 0.88);
+      color: #fff;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 13px;
+      z-index: 9999;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+    }
+    #toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <!-- 顶部提示 Toast -->
+  <div id="toast">已保存</div>
+
+  <!-- 主容器（适配 iPhone 17 Pro Max 大屏比例） -->
+  <div class="max-w-[460px] mx-auto min-h-screen relative">
+    
+    <!-- ==================== 1. 首页（日历 + 明细） ==================== -->
+    <section id="tab-home" class="safe-top pb-6">
+      <!-- 顶部栏 -->
+      <header class="flex items-center justify-between px-4 pt-3 pb-2 bg-white sticky top-0 z-20">
+        <button id="btn-month-title" class="text-[20px] font-bold tracking-tight text-gray-900 flex items-center gap-1" onclick="changeMonthPrompt()">
+          <span id="current-month-label">2026年12月</span>
+        </button>
+        <div class="flex items-center gap-3 text-gray-700">
+          <button onclick="togglePrivacy()" title="隐藏/显示金额" class="p-1.5 rounded-full active:bg-gray-100">
+            <svg id="icon-eye" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 12s3.75-6.75 9.75-6.75S21.75 12 21.75 12s-3.75 6.75-9.75 6.75S2.25 12 2.25 12Z"/>
+              <circle cx="12" cy="12" r="2.75"/>
+            </svg>
+          </button>
+          <button onclick="showEncourage()" title="上班鼓励" class="p-1.5 rounded-full active:bg-gray-100">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09ZM18.259 8.715 18 9.75l-.259-1.035a3.375 3.375 0 0 0-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 0 0 2.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 0 0 2.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 0 0-2.456 2.456Z"/>
+            </svg>
+          </button>
+          <button onclick="openExportModal()" title="明细与导出" class="p-1.5 rounded-full active:bg-gray-100">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 8.25h19.5M2.25 9h19.5m-16.5 5.25h6m-6 2.25h3m-3.75 3h15a2.25 2.25 0 0 0 2.25-2.25V6.75A2.25 2.25 0 0 0 19.5 4.5h-15a2.25 2.25 0 0 0-2.25 2.25v10.5A2.25 2.25 0 0 0 4.5 19.5Z"/>
+            </svg>
+          </button>
+          <button onclick="switchTab('mine')" title="设置" class="p-1.5 rounded-full active:bg-gray-100">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 1 1-3 0m3 0a1.5 1.5 0 1 0-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m-9.75 0h9.75"/>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- 蓝色 4 格汇总卡 -->
+      <div class="px-3 pt-2 pb-3 bg-white">
+        <div class="rounded-2xl bg-[#1f6db2] text-white grid grid-cols-4 py-4 px-2 shadow-sm">
+          <div class="text-center border-r border-white/15">
+            <div class="text-[11px] opacity-85 mb-1">总工时</div>
+            <div id="sum-hours" class="text-[15px] font-bold tracking-tight">0h</div>
+          </div>
+          <div class="text-center border-r border-white/15">
+            <div class="text-[11px] opacity-85 mb-1">工时收入</div>
+            <div id="sum-work-income" class="text-[15px] font-bold tracking-tight">0元</div>
+          </div>
+          <div class="text-center border-r border-white/15">
+            <div class="text-[11px] opacity-85 mb-1">补贴+扣款</div>
+            <div id="sum-adj-net" class="text-[15px] font-bold tracking-tight">0元</div>
+          </div>
+          <div class="text-center">
+            <div class="text-[11px] opacity-85 mb-1">总收入</div>
+            <div id="sum-total-income" class="text-[15px] font-bold tracking-tight">0元</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 日历区域 -->
+      <div class="bg-white rounded-b-2xl shadow-[0_2px_10px_rgba(0,0,0,0.03)] px-2 pb-2">
+        <div class="grid grid-cols-7 text-center text-xs text-gray-400 py-2 font-medium">
+          <div>日</div><div>一</div><div>二</div><div>三</div><div>四</div><div>五</div><div>六</div>
+        </div>
+        <div id="calendar-grid" class="grid grid-cols-7 gap-y-1 gap-x-0.5"></div>
+        <!-- 切换月份 -->
+        <div class="flex items-center justify-between px-4 pt-3 pb-1 text-sm border-t border-gray-100 mt-2">
+          <button onclick="shiftMonth(-1)" class="text-gray-500 active:text-gray-900 py-1 px-2">上个月</button>
+          <button onclick="goToday()" class="text-red-500 font-medium active:opacity-70 py-1 px-3">今天</button>
+          <button onclick="shiftMonth(1)" class="text-gray-500 active:text-gray-900 py-1 px-2">下个月</button>
+        </div>
+      </div>
+
+      <!-- 选中日期详情列表 -->
+      <div class="px-3 pt-3 space-y-2.5">
+        <div class="flex items-center justify-between px-1">
+          <div class="text-xs font-semibold text-gray-500">
+            <span id="selected-date-label">2026-12-01</span> 当日记录
+          </div>
+          <button onclick="openPunchModal('time')" class="text-xs text-[#1f6db2] font-medium">+ 记一笔</button>
+        </div>
+        <div id="day-records-list" class="space-y-2.5"></div>
+      </div>
+    </section>
+
+    <!-- ==================== 2. 统计页 ==================== -->
+    <section id="tab-stats" class="hidden safe-top pb-6">
+      <header class="bg-white px-4 pt-3 pb-3 sticky top-0 z-20 border-b border-gray-100">
+        <div class="flex items-center justify-center relative">
+          <div class="bg-gray-100 p-1 rounded-full inline-flex text-sm font-medium">
+            <button data-period="week" onclick="setStatsPeriod('week')" class="stats-period-btn px-3.5 py-1 rounded-full">按周</button>
+            <button data-period="month" onclick="setStatsPeriod('month')" class="stats-period-btn px-3.5 py-1 rounded-full bg-white shadow-sm text-gray-900">按月</button>
+            <button data-period="year" onclick="setStatsPeriod('year')" class="stats-period-btn px-3.5 py-1 rounded-full">按年</button>
+          </div>
+          <button onclick="openExportModal()" class="absolute right-0 p-1.5 text-gray-600">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3"/>
+            </svg>
+          </button>
+        </div>
+        <div class="flex items-center justify-center gap-4 mt-3 text-[#1f6db2] font-semibold">
+          <button onclick="shiftMonth(-1)" class="w-7 h-7 rounded-full bg-gray-100 text-gray-600 flex items-center justify-center text-xs">◀</button>
+          <span id="stats-date-label">2026年12月</span>
+          <button onclick="shiftMonth(1)" class="w-7 h-7 rounded-full bg-gray-100 text-gray-600 flex items-center justify-center text-xs">▶</button>
+        </div>
+      </header>
+
+      <div class="px-3 pt-3 space-y-4">
+        <!-- 数据汇总 -->
+        <div>
+          <div class="text-xs text-gray-500 px-1 mb-2">数据汇总</div>
+          <div id="stats-grid" class="bg-white rounded-2xl p-4 shadow-sm grid grid-cols-3 gap-y-4 gap-x-2 text-center"></div>
+        </div>
+
+        <!-- 薪水分布 -->
+        <div>
+          <div class="text-xs text-gray-500 px-1 mb-2">薪水分布</div>
+          <div class="bg-white rounded-2xl p-4 shadow-sm">
+            <div class="w-48 h-48 mx-auto relative">
+              <canvas id="chart-income-donut"></canvas>
+            </div>
+            <div id="income-dist-bars" class="mt-4 space-y-3"></div>
+          </div>
+        </div>
+
+        <!-- 薪水工时分布 -->
+        <div>
+          <div class="text-xs text-gray-500 px-1 mb-2">薪水工时分布</div>
+          <div class="bg-white rounded-2xl p-4 shadow-sm">
+            <div class="w-48 h-48 mx-auto relative">
+              <canvas id="chart-hours-donut"></canvas>
+            </div>
+            <div id="hours-dist-bars" class="mt-4 space-y-3"></div>
+          </div>
+        </div>
+
+        <!-- 结算汇总 -->
+        <div>
+          <div class="text-xs text-gray-500 px-1 mb-2">结算汇总</div>
+          <div id="settlement-summary" class="bg-white rounded-2xl p-4 shadow-sm space-y-3"></div>
+        </div>
+
+        <!-- 工时趋势 -->
+        <div>
+          <div class="text-xs text-gray-500 px-1 mb-2">工时趋势</div>
+          <div class="bg-white rounded-2xl p-3 shadow-sm">
+            <canvas id="chart-hours-trend" height="160"></canvas>
+          </div>
+        </div>
+
+        <!-- 收入趋势 -->
+        <div>
+          <div class="text-xs text-gray-500 px-1 mb-2">收入趋势</div>
+          <div class="bg-white rounded-2xl p-3 shadow-sm">
+            <canvas id="chart-income-trend" height="160"></canvas>
+          </div>
+        </div>
+
+        <!-- 补扣汇总 -->
+        <div>
+          <div class="text-xs text-gray-500 px-1 mb-2">补扣汇总</div>
+          <div id="stats-adj-grid" class="bg-white rounded-2xl p-4 shadow-sm grid grid-cols-3 gap-y-4 gap-x-2 text-center"></div>
+        </div>
+
+        <!-- 明细数据及导出按钮 -->
+        <button onclick="openExportModal()" class="w-full py-3.5 rounded-xl bg-[#d6e4f2] text-[#1f6db2] font-semibold text-sm active:opacity-80">
+          明细数据及导出
+        </button>
+      </div>
+    </section>
+
+    <!-- ==================== 3. 薪水页 ==================== -->
+    <section id="tab-salary" class="hidden safe-top pb-6">
+      <header class="bg-white px-4 pt-3 pb-3 sticky top-0 z-20 border-b border-gray-100 flex items-center justify-between">
+        <h1 class="text-lg font-bold">薪水标准</h1>
+        <button onclick="openSalaryEditModal(null)" class="text-sm text-[#1f6db2] font-semibold">+ 添加薪水</button>
+      </header>
+      <div class="px-3 pt-3 space-y-2.5" id="salary-list-container"></div>
+    </section>
+
+    <!-- ==================== 4. 补扣页 ==================== -->
+    <section id="tab-adj" class="hidden safe-top pb-6">
+      <header class="bg-white px-4 pt-3 pb-3 sticky top-0 z-20 border-b border-gray-100">
+        <div class="flex items-center justify-center">
+          <div class="bg-gray-100 p-1 rounded-full inline-flex text-sm font-medium">
+            <button id="adj-tab-active" onclick="setAdjFilter(false)" class="px-5 py-1 rounded-full bg-white shadow-sm text-gray-900">正在使用</button>
+            <button id="adj-tab-hidden" onclick="setAdjFilter(true)" class="px-5 py-1 rounded-full text-gray-500">隐藏补扣</button>
+          </div>
+        </div>
+      </header>
+      <div class="px-3 pt-3 space-y-2.5">
+        <div id="adj-list-container" class="space-y-2.5"></div>
+        <button onclick="openAdjItemModal(null)" class="w-full py-3.5 rounded-xl bg-[#d6e4f2] text-[#1f6db2] font-semibold text-sm active:opacity-80 mt-2">
+          添加
+        </button>
+      </div>
+    </section>
+
+    <!-- ==================== 5. 我的（个人中心） ==================== -->
+    <section id="tab-mine" class="hidden safe-top pb-6">
+      <header class="bg-white px-4 pt-4 pb-3 border-b border-gray-100">
+        <h1 class="text-xl font-bold">个人中心</h1>
+      </header>
+
+      <div class="px-3 pt-3 space-y-4">
+        <!-- 顶部简洁状态卡（已去除会员内购） -->
+        <div class="rounded-2xl bg-gradient-to-br from-[#dce7f3] to-[#edf3f9] p-5 relative overflow-hidden">
+          <div class="absolute -right-6 -top-6 w-28 h-28 rounded-full bg-[#1f6db2]/10"></div>
+          <div class="text-lg font-bold text-gray-900">极简记工时 · 本地清爽版</div>
+          <div class="text-xs text-gray-600 mt-1">数据仅保存在本机浏览器 · 无广告无内购</div>
+        </div>
+
+        <!-- 效率工具 -->
+        <div>
+          <div class="text-xs text-gray-500 px-1 mb-2">效率工具</div>
+          <div class="bg-white rounded-2xl p-3 shadow-sm grid grid-cols-4 gap-y-4 text-center text-xs text-gray-700">
+            <button onclick="openPunchModal('time')" class="flex flex-col items-center gap-1.5 py-1 active:opacity-70">
+              <div class="w-9 h-9 rounded-xl bg-blue-50 text-[#1f6db2] flex items-center justify-center">⚡</div>
+              <span>快捷打卡</span>
+            </button>
+            <button onclick="openBatchModal()" class="flex flex-col items-center gap-1.5 py-1 active:opacity-70">
+              <div class="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">⊞</div>
+              <span>批量记工时</span>
+            </button>
+            <button onclick="dedupeRecords()" class="flex flex-col items-center gap-1.5 py-1 active:opacity-70">
+              <div class="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">🧹</div>
+              <span>删重复数据</span>
+            </button>
+            <button onclick="openExportModal()" class="flex flex-col items-center gap-1.5 py-1 active:opacity-70">
+              <div class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">📤</div>
+              <span>导出数据</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 备份同步 -->
+        <div>
+          <div class="text-xs text-gray-500 px-1 mb-2">本地备份与恢复</div>
+          <div class="bg-white rounded-2xl p-3 shadow-sm grid grid-cols-3 gap-2 text-center text-xs text-gray-700">
+            <button onclick="exportJsonBackup()" class="flex flex-col items-center gap-1.5 py-2 rounded-xl active:bg-gray-50">
+              <div class="w-9 h-9 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center">💾</div>
+              <span>导出 JSON</span>
+            </button>
+            <label class="flex flex-col items-center gap-1.5 py-2 rounded-xl active:bg-gray-50 cursor-pointer">
+              <div class="w-9 h-9 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">📥</div>
+              <span>导入 JSON</span>
+              <input type="file" accept=".json,application/json" class="hidden" onchange="importJsonBackup(event)" />
+            </label>
+            <button onclick="confirmResetDemo()" class="flex flex-col items-center gap-1.5 py-2 rounded-xl active:bg-gray-50">
+              <div class="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">↺</div>
+              <span>重置示例</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 说明 -->
+        <div class="bg-white rounded-2xl p-4 shadow-sm text-xs text-gray-500 space-y-1.5 leading-relaxed">
+          <div class="font-semibold text-gray-800 text-sm mb-1">使用提示</div>
+          <div>• 当前已预置你截图中的 2026年12月 真实工时、补贴与扣款数据。</div>
+          <div>• 换手机或清理浏览器缓存前，记得点「导出 JSON」保存一份备份。</div>
+          <div>• 推荐用 Safari/Chrome 添加到主屏幕，体验接近原生 App。</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 右下角悬浮 + 按钮 ==================== -->
+    <button id="fab-btn" onclick="toggleFabMenu()" class="fixed right-4 z-30 w-14 h-14 rounded-full bg-[#1f6db2] text-white shadow-lg flex items-center justify-center active:scale-95 transition-transform" style="bottom: calc(82px + env(safe-area-inset-bottom));">
+      <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/>
+      </svg>
+    </button>
+
+    <!-- + 弹出菜单 -->
+    <div id="fab-overlay" class="hidden fixed inset-0 z-40" onclick="toggleFabMenu(false)">
+      <div class="absolute right-4 bg-white rounded-2xl shadow-2xl p-4 w-[280px] fade-in" style="bottom: calc(146px + env(safe-area-inset-bottom));" onclick="event.stopPropagation()">
+        <div class="grid grid-cols-3 gap-y-4 gap-x-2 text-center text-xs text-gray-700">
+          <button onclick="openPunchModal('time')" class="flex flex-col items-center gap-1.5 py-1 active:opacity-70">
+            <span class="text-lg">🕒</span><span>时间打卡</span>
+          </button>
+          <button onclick="openPunchModal('hours')" class="flex flex-col items-center gap-1.5 py-1 active:opacity-70">
+            <span class="text-lg">✅</span><span>工时打卡</span>
+          </button>
+          <button onclick="openPunchModal('daily')" class="flex flex-col items-center gap-1.5 py-1 active:opacity-70">
+            <span class="text-lg">¥</span><span>日结打卡</span>
+          </button>
+          <button onclick="openAdjRecordModal('allowance')" class="flex flex-col items-center gap-1.5 py-1 active:opacity-70">
+            <span class="text-lg">🏅</span><span>补贴打卡</span>
+          </button>
+          <button onclick="openAdjRecordModal('deduction')" class="flex flex-col items-center gap-1.5 py-1 active:opacity-70">
+            <span class="text-lg">➖</span><span>扣款打卡</span>
+          </button>
+          <button onclick="openBatchModal()" class="flex flex-col items-center gap-1.5 py-1 active:opacity-70">
+            <span class="text-lg">⊞</span><span>批量打卡</span>
+          </button>
+          <button onclick="openRestLeaveModal('rest')" class="flex flex-col items-center gap-1.5 py-1 active:opacity-70">
+            <span class="text-lg">🛋️</span><span>请假/休息</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 底部导航栏 ==================== -->
+    <nav class="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 z-30 safe-bottom">
+      <div class="max-w-[540px] mx-auto grid grid-cols-5 h-[58px] text-[11px]">
+        <button data-tab="home" onclick="switchTab('home')" class="nav-btn flex flex-col items-center justify-center gap-0.5 text-[#1f6db2] font-medium">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m2.25 12 8.954-8.955a1.126 1.126 0 0 1 1.591 0L21.75 12M4.5 9.75v10.125c0 .621.504 1.125 1.125 1.125H9.75v-4.875c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21h4.125c.621 0 1.125-.504 1.125-1.125V9.75"/></svg>
+          <span>首页</span>
+        </button>
+        <button data-tab="stats" onclick="switchTab('stats')" class="nav-btn flex flex-col items-center justify-center gap-0.5 text-gray-500">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 0 1 3 19.875v-6.75ZM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 0 1-1.125-1.125V8.625ZM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 0 1-1.125-1.125V4.125Z"/></svg>
+          <span>统计</span>
+        </button>
+        <button data-tab="salary" onclick="switchTab('salary')" class="nav-btn flex flex-col items-center justify-center gap-0.5 text-gray-500">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v12m-3-2.818.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg>
+          <span>薪水</span>
+        </button>
+        <button data-tab="adj" onclick="switchTab('adj')" class="nav-btn flex flex-col items-center justify-center gap-0.5 text-gray-500">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 11.25v8.25a1.5 1.5 0 0 1-1.5 1.5H5.25a1.5 1.5 0 0 1-1.5-1.5v-8.25M12 4.875A2.625 2.625 0 1 0 9.375 7.5H12m0-2.625V7.5m0-2.625A2.625 2.625 0 1 1 14.625 7.5H12m0 0V21m-8.625-9.75h18c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125h-18c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125Z"/></svg>
+          <span>补扣</span>
+        </button>
+        <button data-tab="mine" onclick="switchTab('mine')" class="nav-btn flex flex-col items-center justify-center gap-0.5 text-gray-500">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z"/></svg>
+          <span>我的</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- ==================== 弹窗层容器 ==================== -->
+  <div id="modal-root" class="hidden fixed inset-0 z-50 bg-black/40 flex items-end justify-center" onclick="closeModal()">
+    <div id="modal-sheet" class="bg-white w-full max-w-[540px] rounded-t-3xl p-5 max-h-[88vh] overflow-y-auto sheet-enter safe-bottom" onclick="event.stopPropagation()"></div>
+  </div>
+
+  <script>
+    /* =====================================================================
+       1. 数据结构与预置示例（来自用户 2026 年 12 月真实截图）
+    ===================================================================== */
+    const STORAGE_KEY = 'jijian_gongshi_v1';
+
+    function getDemoData() {
+      return {
+        privacy: false,
+        salaries: [
+          { id: 's1', name: '1X (正班) 23 天', type: 'regular', calcType: 'fixed', rate: 16.30, multiplier: 1, hidden: false },
+          { id: 's2', name: '1.5X 正班', type: 'overtime', calcType: 'multiplier', rate: 25.86, multiplier: 1.5, hidden: false },
+          { id: 's3', name: 'B 班 2X', type: 'overtime', calcType: 'multiplier', rate: 34.48, multiplier: 2.0, hidden: false },
+          { id: 's4', name: '节假日 3X', type: 'overtime', calcType: 'multiplier', rate: 51.72, multiplier: 3.0, hidden: false },
+        ],
+        adjItems: [
+          { id: 'a1', name: '夜班津贴', kind: 'allowance', defaultAmount: 20.00, hidden: false },
+          { id: 'a2', name: '月度绩效奖金', kind: 'allowance', defaultAmount: 400.00, hidden: false },
+          { id: 'a3', name: '固定津贴包', kind: 'allowance', defaultAmount: 1100.00, hidden: false },
+          { id: 'd1', name: '食堂', kind: 'deduction', defaultAmount: '', hidden: false },
+          { id: 'd2', name: '消费类', kind: 'deduction', defaultAmount: '', hidden: false },
+          { id: 'd3', name: '互助金&工会', kind: 'deduction', defaultAmount: 2.00, hidden: false },
+          { id: 'd4', name: '事假', kind: 'deduction', defaultAmount: 47.83, hidden: false },
+          { id: 'd5', name: '公积金', kind: 'deduction', defaultAmount: 164.00, hidden: false },
+          { id: 'd6', name: '社保', kind: 'deduction', defaultAmount: 504.00, hidden: false },
+        ],
+        // 打卡记录：对齐截图合计（1X 104h/1695.20元，1.5X 19.5h/504.27元，2X 18.75h/646.50元，总工时 142.25h）
+        records: [
+          // 12-01: 11h (20:00~05:00 扣1h = 8h 1X + 05:00~08:00 3h 1.5X)
+          { id: 'r1', date: '2026-12-01', mode: 'time', start: '20:00', end: '05:00', breakHours: 1, hours: 8, salaryId: 's1', settled: false, note: '' },
+          { id: 'r2', date: '2026-12-01', mode: 'time', start: '05:00', end: '08:00', breakHours: 0, hours: 3, salaryId: 's2', settled: false, note: '' },
+          // 12-02: 9h (B班2X)
+          { id: 'r3', date: '2026-12-02', mode: 'time', start: '22:00', end: '08:00', breakHours: 1, hours: 9, salaryId: 's3', settled: false, note: '' },
+          // 12-03: 10h (8h 1X + 2h 1.5X)
+          { id: 'r4', date: '2026-12-03', mode: 'time', start: '20:00', end: '05:00', breakHours: 1, hours: 8, salaryId: 's1', settled: false, note: '' },
+          { id: 'r5', date: '2026-12-03', mode: 'hours', start: '', end: '', breakHours: 0, hours: 2, salaryId: 's2', settled: false, note: '' },
+          // 12-04: 休息
+          { id: 'r6', date: '2026-12-04', mode: 'rest', hours: 0, note: '休息' },
+          // 12-05: 8h 1X
+          { id: 'r7', date: '2026-12-05', mode: 'hours', hours: 8, salaryId: 's1', settled: false, note: '' },
+          // 12-06: 8h 1X
+          { id: 'r8', date: '2026-12-06', mode: 'hours', hours: 8, salaryId: 's1', settled: false, note: '' },
+          // 12-07: 11h (8h 1X + 3h 1.5X)
+          { id: 'r9', date: '2026-12-07', mode: 'hours', hours: 8, salaryId: 's1', settled: false, note: '' },
+          { id: 'r10', date: '2026-12-07', mode: 'hours', hours: 3, salaryId: 's2', settled: false, note: '' },
+          // 12-08: 11.5h (8h 1X + 3.5h 1.5X)
+          { id: 'r11', date: '2026-12-08', mode: 'hours', hours: 8, salaryId: 's1', settled: false, note: '' },
+          { id: 'r12', date: '2026-12-08', mode: 'hours', hours: 3.5, salaryId: 's2', settled: false, note: '' },
+          // 12-09: 8.5h (8h 1X + 0.5h 1.5X)
+          { id: 'r13', date: '2026-12-09', mode: 'hours', hours: 8, salaryId: 's1', settled: false, note: '' },
+          { id: 'r14', date: '2026-12-09', mode: 'hours', hours: 0.5, salaryId: 's2', settled: false, note: '' },
+          // 12-10: 8h 1X
+          { id: 'r15', date: '2026-12-10', mode: 'hours', hours: 8, salaryId: 's1', settled: false, note: '' },
+          // 12-11: 休息
+          { id: 'r16', date: '2026-12-11', mode: 'rest', hours: 0, note: '休息' },
+          // 12-12: 9.75h (B班2X)
+          { id: 'r17', date: '2026-12-12', mode: 'hours', hours: 9.75, salaryId: 's3', settled: false, note: '' },
+          // 12-13: 8.5h (8h 1X + 0.5h 1.5X)
+          { id: 'r18', date: '2026-12-13', mode: 'hours', hours: 8, salaryId: 's1', settled: false, note: '' },
+          { id: 'r19', date: '2026-12-13', mode: 'hours', hours: 0.5, salaryId: 's2', settled: false, note: '' },
+          // 12-14: 11h (8h 1X + 3h 1.5X)
+          { id: 'r20', date: '2026-12-14', mode: 'hours', hours: 8, salaryId: 's1', settled: false, note: '' },
+          { id: 'r21', date: '2026-12-14', mode: 'hours', hours: 3, salaryId: 's2', settled: false, note: '' },
+          // 12-15: 11h (8h 1X + 3h 1.5X)
+          { id: 'r22', date: '2026-12-15', mode: 'hours', hours: 8, salaryId: 's1', settled: false, note: '' },
+          { id: 'r23', date: '2026-12-15', mode: 'hours', hours: 3, salaryId: 's2', settled: false, note: '' },
+          // 12-16: 9h (8h 1X + 1h 1.5X)
+          { id: 'r24', date: '2026-12-16', mode: 'hours', hours: 8, salaryId: 's1', settled: false, note: '' },
+          { id: 'r25', date: '2026-12-16', mode: 'hours', hours: 1, salaryId: 's2', settled: false, note: '' },
+          // 12-17: 8h 1X
+          { id: 'r26', date: '2026-12-17', mode: 'hours', hours: 8, salaryId: 's1', settled: false, note: '' },
+        ],
+        // 补扣流水（对齐截图：补贴 1560 元，扣款 -1417.72 元，净额 +142.28 元）
+        adjRecords: [
+          { id: 'ar1', date: '2026-12-01', itemId: 'a1', kind: 'allowance', name: '夜班津贴', amount: 20, settled: false, note: '' },
+          { id: 'ar2', date: '2026-12-01', itemId: 'd1', kind: 'deduction', name: '食堂', amount: 11.88, settled: false, note: '' },
+          { id: 'ar3', date: '2026-12-02', itemId: 'a1', kind: 'allowance', name: '夜班津贴', amount: 20, settled: false, note: '' },
+          { id: 'ar4', date: '2026-12-02', itemId: 'd1', kind: 'deduction', name: '食堂', amount: 24.80, settled: false, note: '' },
+          { id: 'ar5', date: '2026-12-03', itemId: 'a1', kind: 'allowance', name: '夜班津贴', amount: 20, settled: false, note: '' },
+          { id: 'ar6', date: '2026-12-05', itemId: 'a2', kind: 'allowance', name: '月度绩效奖金', amount: 400, settled: false, note: '' },
+          { id: 'ar7', date: '2026-12-05', itemId: 'a3', kind: 'allowance', name: '固定津贴包', amount: 1100, settled: false, note: '' },
+          { id: 'ar8', date: '2026-12-08', itemId: 'd3', kind: 'deduction', name: '互助金&工会', amount: 2.00, settled: false, note: '' },
+          { id: 'ar9', date: '2026-12-10', itemId: 'd5', kind: 'deduction', name: '公积金', amount: 164.00, settled: false, note: '' },
+          { id: 'ar10', date: '2026-12-10', itemId: 'd6', kind: 'deduction', name: '社保', amount: 504.00, settled: false, note: '' },
+          { id: 'ar11', date: '2026-12-12', itemId: 'd1', kind: 'deduction', name: '食堂', amount: 164.40, settled: false, note: '' },
+          { id: 'ar12', date: '2026-12-15', itemId: 'd2', kind: 'deduction', name: '消费类', amount: 546.64, settled: false, note: '' },
+        ]
+      };
+    }
+
+    let state = loadState();
+    let currentTab = 'home';
+    let viewYear = 2026;
+    let viewMonth = 12; // 1-12
+    let selectedDate = '2026-12-01';
+    let statsPeriod = 'month';
+    let adjFilterHidden = false;
+
+    let incomeDonutChart = null;
+    let hoursDonutChart = null;
+    let hoursTrendChart = null;
+    let incomeTrendChart = null;
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch (e) {}
+      const demo = getDemoData();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(demo));
+      return demo;
+    }
+
+    function saveState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    function uid(prefix = 'id') {
+      return prefix + '_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      setTimeout(() => el.classList.remove('show'), 1800);
+    }
+
+    function fmtNum(n, maxDecimals = 2) {
+      const v = Number(n) || 0;
+      if (Math.abs(v - Math.round(v)) < 0.001) return String(Math.round(v));
+      return Number(v.toFixed(maxDecimals)).toString();
+    }
+
+    function fmtMoney(n, forceShow = false) {
+      if (state.privacy && !forceShow) return '****';
+      return fmtNum(n, 2) + '元';
+    }
+
+    function getSalaryById(id) {
+      return state.salaries.find(s => s.id === id) || null;
+    }
+
+    function getRecordIncome(r) {
+      if (r.mode === 'rest' || r.mode === 'leave') return 0;
+      if (r.mode === 'daily') return Number(r.dailyAmount) || 0;
+      const sal = getSalaryById(r.salaryId);
+      if (!sal) return 0;
+      return (Number(r.hours) || 0) * (Number(sal.rate) || 0);
+    }
+
+    function pad2(n) { return String(n).padStart(2, '0'); }
+    function monthPrefix() { return `${viewYear}-${pad2(viewMonth)}`; }
+
+    function calcTimeDiffHours(start, end, breakH = 0) {
+      if (!start || !end) return 0;
+      const [sh, sm] = start.split(':').map(Number);
+      const [eh, em] = end.split(':').map(Number);
+      let startMin = sh * 60 + sm;
+      let endMin = eh * 60 + em;
+      if (endMin <= startMin) endMin += 24 * 60; // 支持跨天夜班
+      const diff = (endMin - startMin) / 60 - (Number(breakH) || 0);
+      return Math.max(0, Number(diff.toFixed(2)));
+    }
+
+    /* =====================================================================
+       2. 导航与通用交互
+    ===================================================================== */
+    function switchTab(tab) {
+      currentTab = tab;
+      ['home', 'stats', 'salary', 'adj', 'mine'].forEach(t => {
+        document.getElementById('tab-' + t).classList.toggle('hidden', t !== tab);
+      });
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const active = btn.dataset.tab === tab;
+        btn.classList.toggle('text-[#1f6db2]', active);
+        btn.classList.toggle('font-medium', active);
+        btn.classList.toggle('text-gray-500', !active);
+      });
+      document.getElementById('fab-btn').classList.toggle('hidden', tab === 'stats' || tab === 'mine' || tab === 'salary');
+      renderCurrentTab();
+    }
+
+    function renderCurrentTab() {
+      if (currentTab === 'home') renderHome();
+      else if (currentTab === 'stats') renderStats();
+      else if (currentTab === 'salary') renderSalaryTab();
+      else if (currentTab === 'adj') renderAdjTab();
+    }
+
+    function togglePrivacy() {
+      state.privacy = !state.privacy;
+      saveState();
+      renderCurrentTab();
+      showToast(state.privacy ? '已隐藏金额' : '已显示金额');
+    }
+
+    function showEncourage() {
+      const tips = [
+        '今天也在稳稳攒钱，辛苦啦 ✨',
+        '每一小时都算数，加油！',
+        '注意休息，夜班记得按时吃饭 🍜',
+        '离发薪日又近了一天 💰'
+      ];
+      showToast(tips[Math.floor(Math.random() * tips.length)]);
+    }
+
+    function toggleFabMenu(force) {
+      const overlay = document.getElementById('fab-overlay');
+      const show = typeof force === 'boolean' ? force : overlay.classList.contains('hidden');
+      overlay.classList.toggle('hidden', !show);
+    }
+
+    function shiftMonth(delta) {
+      viewMonth += delta;
+      if (viewMonth > 12) { viewMonth = 1; viewYear++; }
+      if (viewMonth < 1) { viewMonth = 12; viewYear--; }
+      selectedDate = `${viewYear}-${pad2(viewMonth)}-01`;
+      renderCurrentTab();
+    }
+
+    function goToday() {
+      const now = new Date();
+      viewYear = now.getFullYear();
+      viewMonth = now.getMonth() + 1;
+      selectedDate = `${viewYear}-${pad2(viewMonth)}-${pad2(now.getDate())}`;
+      renderHome();
+    }
+
+    function changeMonthPrompt() {
+      const val = `${viewYear}-${pad2(viewMonth)}`;
+      openModal(`
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-base font-bold">跳转月份</h3>
+          <button onclick="closeModal()" class="text-gray-400 text-sm">关闭</button>
+        </div>
+        <input id="jump-month-input" type="month" value="${val}" class="w-full border border-gray-200 rounded-xl px-4 py-3 text-base mb-4" />
+        <button onclick="applyJumpMonth()" class="w-full py-3 rounded-xl bg-[#1f6db2] text-white font-semibold">确定</button>
+      `);
+    }
+
+    function applyJumpMonth() {
+      const v = document.getElementById('jump-month-input').value;
+      if (!v) return;
+      const [y, m] = v.split('-').map(Number);
+      viewYear = y; viewMonth = m;
+      selectedDate = `${viewYear}-${pad2(viewMonth)}-01`;
+      closeModal();
+      renderCurrentTab();
+    }
+
+    /* =====================================================================
+       3. 首页渲染（汇总 + 日历 + 当日记录）
+    ===================================================================== */
+    function getPeriodData(prefix) {
+      const workRecs = state.records.filter(r => r.date.startsWith(prefix));
+      const adjRecs = state.adjRecords.filter(a => a.date.startsWith(prefix));
+      let totalHours = 0;
+      let workIncome = 0;
+      let allowance = 0;
+      let deduction = 0;
+      workRecs.forEach(r => {
+        totalHours += Number(r.hours) || 0;
+        workIncome += getRecordIncome(r);
+      });
+      adjRecs.forEach(a => {
+        if (a.kind === 'allowance') allowance += Number(a.amount) || 0;
+        else deduction += Number(a.amount) || 0;
+      });
+      return {
+        workRecs, adjRecs, totalHours, workIncome,
+        allowance, deduction, adjNet: allowance - deduction,
+        totalIncome: workIncome + allowance - deduction
+      };
+    }
+
+    function renderHome() {
+      document.getElementById('current-month-label').textContent = `${viewYear}年${viewMonth}月`;
+      const data = getPeriodData(monthPrefix());
+      document.getElementById('sum-hours').textContent = fmtNum(data.totalHours, 2) + 'h';
+      document.getElementById('sum-work-income').textContent = state.privacy ? '****' : Math.round(data.workIncome) + '元';
+      document.getElementById('sum-adj-net').textContent = state.privacy ? '****' : Math.round(data.adjNet) + '元';
+      document.getElementById('sum-total-income').textContent = state.privacy ? '****' : Math.round(data.totalIncome) + '元';
+
+      // 构建日历
+      const grid = document.getElementById('calendar-grid');
+      const firstDay = new Date(viewYear, viewMonth - 1, 1).getDay();
+      const daysInMonth = new Date(viewYear, viewMonth, 0).getDate();
+      const now = new Date();
+      const todayStr = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+
+      let html = '';
+      for (let i = 0; i < firstDay; i++) {
+        html += `<div class="cal-cell"></div>`;
+      }
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dateStr = `${viewYear}-${pad2(viewMonth)}-${pad2(d)}`;
+        const dayWork = data.workRecs.filter(r => r.date === dateStr);
+        const dayAdj = data.adjRecs.filter(a => a.date === dateStr);
+        const dayHours = dayWork.reduce((s, r) => s + (Number(r.hours) || 0), 0);
+        const isRest = dayWork.some(r => r.mode === 'rest');
+        const isLeave = dayWork.some(r => r.mode === 'leave');
+        const hasAllowance = dayAdj.some(a => a.kind === 'allowance');
+        const hasDeduction = dayAdj.some(a => a.kind === 'deduction');
+        const isSelected = dateStr === selectedDate;
+        const isToday = dateStr === todayStr;
+
+        let badge = '';
+        if (dayHours > 0) {
+          badge = `<div class="cal-bar bar-work">${fmtNum(dayHours, 2)}h</div>`;
+        } else if (isRest) {
+          badge = `<div class="cal-bar bar-rest">休息</div>`;
+        } else if (isLeave) {
+          badge = `<div class="cal-bar bar-leave">请假</div>`;
+        }
+
+        const dots = `
+          <div class="flex items-center justify-center gap-1 h-2">
+            ${hasAllowance ? '<span class="w-1.5 h-1.5 rounded-full bg-[#1f6db2]"></span>' : ''}
+            ${hasDeduction ? '<span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>' : ''}
+          </div>
+        `;
+
+        html += `
+          <button onclick="selectDate('${dateStr}')" class="cal-cell flex flex-col items-center justify-between p-1 ${isSelected ? 'selected' : ''}">
+            <div class="text-sm font-medium ${isToday ? 'text-red-500 font-bold' : 'text-gray-900'}">${d}</div>
+            ${dots}
+            <div class="w-full mt-0.5 h-[18px] flex items-center">${badge}</div>
+          </button>
+        `;
+      }
+      grid.innerHTML = html;
+
+      // 选中日期详情
+      document.getElementById('selected-date-label').textContent = selectedDate;
+      const dayWork = state.records.filter(r => r.date === selectedDate);
+      const dayAdj = state.adjRecords.filter(a => a.date === selectedDate);
+      const list = document.getElementById('day-records-list');
+
+      if (dayWork.length === 0 && dayAdj.length === 0) {
+        list.innerHTML = `<div class="bg-white rounded-2xl p-6 text-center text-sm text-gray-400 shadow-sm">这一天还没有打卡记录</div>`;
+        return;
+      }
+
+      let cards = '';
+      dayWork.forEach(r => {
+        if (r.mode === 'rest' || r.mode === 'leave') {
+          cards += `
+            <div class="bg-white rounded-2xl p-4 shadow-sm flex items-center justify-between">
+              <div>
+                <span class="px-2.5 py-1 rounded-lg text-xs font-semibold text-white ${r.mode === 'rest' ? 'bg-[#4b4776]' : 'bg-amber-600'}">${r.mode === 'rest' ? '休息' : '请假'}</span>
+                <span class="text-xs text-gray-500 ml-2">${r.note || ''}</span>
+              </div>
+              <button onclick="deleteWorkRecord('${r.id}')" class="text-xs text-rose-500 px-2.5 py-1 rounded-lg bg-rose-50 active:opacity-70">删除</button>
+            </div>
+          `;
+        } else {
+          const sal = getSalaryById(r.salaryId);
+          const inc = getRecordIncome(r);
+          cards += `
+            <div class="bg-white rounded-2xl p-4 shadow-sm space-y-2">
+              ${r.mode === 'time' && r.start && r.end ? `
+                <div class="flex justify-between text-sm">
+                  <span class="text-gray-500">工作时间</span>
+                  <span class="font-semibold">${r.start}~${r.end}</span>
+                </div>
+              ` : ''}
+              <div class="flex justify-between text-sm">
+                <span class="text-gray-500">工作时长</span>
+                <span class="font-semibold">${fmtNum(r.hours, 2)}h</span>
+              </div>
+              ${r.breakHours ? `
+                <div class="flex justify-between text-sm">
+                  <span class="text-gray-500">休息时长</span>
+                  <span class="font-semibold">${fmtNum(r.breakHours, 2)}h</span>
+                </div>
+              ` : ''}
+              <div class="flex justify-between text-sm">
+                <span class="text-gray-500">薪水标准</span>
+                <span class="font-semibold">${r.mode === 'daily' ? '日结' : (sal ? `${sal.name} (${sal.rate}元/h)` : '未设置')}</span>
+              </div>
+              <div class="flex justify-between items-center text-sm pt-1.5 border-t border-gray-100">
+                <div class="flex items-center gap-2">
+                  <span class="text-gray-500">收入</span>
+                  <span class="font-bold text-[#1f6db2]">${fmtMoney(inc)}</span>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button onclick="openPunchModal('${r.mode || 'hours'}', '${r.id}')" class="text-xs text-[#1f6db2] px-2.5 py-1 rounded-lg bg-blue-50 active:opacity-70">编辑</button>
+                  <button onclick="deleteWorkRecord('${r.id}')" class="text-xs text-rose-500 px-2.5 py-1 rounded-lg bg-rose-50 active:opacity-70">删除</button>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+      });
+
+      dayAdj.forEach(a => {
+        const isAllow = a.kind === 'allowance';
+        cards += `
+          <div class="bg-white rounded-2xl px-4 py-3 shadow-sm flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="text-[11px] px-2 py-0.5 rounded font-medium ${isAllow ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}">${isAllow ? '补贴' : '扣款'}</span>
+              <span class="text-sm font-medium">${a.name}</span>
+            </div>
+            <div class="flex items-center gap-2.5">
+              <div class="text-sm font-bold ${isAllow ? 'text-[#1f6db2]' : 'text-rose-500'}">${state.privacy ? '****' : (isAllow ? '+' : '-') + fmtNum(a.amount, 2) + '元'}</div>
+              <button onclick="deleteAdjRecord('${a.id}')" class="text-[11px] text-rose-500 px-2 py-0.5 rounded bg-rose-50 active:opacity-70">删</button>
+            </div>
+          </div>
+        `;
+      });
+
+      list.innerHTML = cards;
+    }
+
+    function selectDate(dateStr) {
+      selectedDate = dateStr;
+      renderHome();
+    }
+
+    function deleteWorkRecord(id) {
+      openModal(`
+        <h3 class="text-base font-bold mb-2">删除记录</h3>
+        <p class="text-sm text-gray-500 mb-5">确定删除这条打卡记录吗？</p>
+        <div class="grid grid-cols-2 gap-3">
+          <button onclick="closeModal()" class="py-3 rounded-xl bg-gray-100 text-gray-700 font-medium">取消</button>
+          <button onclick="confirmDeleteWork('${id}')" class="py-3 rounded-xl bg-rose-500 text-white font-semibold">删除</button>
+        </div>
+      `);
+    }
+    function confirmDeleteWork(id) {
+      state.records = state.records.filter(r => r.id !== id);
+      saveState(); closeModal(); renderCurrentTab(); showToast('已删除');
+    }
+
+    function deleteAdjRecord(id) {
+      openModal(`
+        <h3 class="text-base font-bold mb-2">删除补扣记录</h3>
+        <p class="text-sm text-gray-500 mb-5">确定删除这条补贴/扣款流水吗？</p>
+        <div class="grid grid-cols-2 gap-3">
+          <button onclick="closeModal()" class="py-3 rounded-xl bg-gray-100 text-gray-700 font-medium">取消</button>
+          <button onclick="confirmDeleteAdjRec('${id}')" class="py-3 rounded-xl bg-rose-500 text-white font-semibold">删除</button>
+        </div>
+      `);
+    }
+    function confirmDeleteAdjRec(id) {
+      state.adjRecords = state.adjRecords.filter(a => a.id !== id);
+      saveState(); closeModal(); renderCurrentTab(); showToast('已删除');
+    }
+
+    /* =====================================================================
+       4. 打卡弹窗 / 补扣弹窗 / 批量打卡 / 请假休息
+    ===================================================================== */
+    function openModal(html) {
+      document.getElementById('modal-sheet').innerHTML = html;
+      document.getElementById('modal-root').classList.remove('hidden');
+    }
+    function closeModal() {
+      document.getElementById('modal-root').classList.add('hidden');
+    }
+
+    function openPunchModal(mode = 'time', editId = null) {
+      toggleFabMenu(false);
+      const editing = editId ? state.records.find(r => r.id === editId) : null;
+      const curMode = editing ? (editing.mode || mode) : mode;
+      const date = editing ? editing.date : selectedDate;
+      const start = editing ? (editing.start || '20:00') : '20:00';
+      const end = editing ? (editing.end || '05:00') : '05:00';
+      const breakH = editing ? (editing.breakHours ?? 1) : 1;
+      const hours = editing ? (editing.hours ?? 8) : 8;
+      const dailyAmount = editing ? (editing.dailyAmount ?? '') : '';
+      const salaryId = editing ? editing.salaryId : (state.salaries.find(s => !s.hidden)?.id || '');
+      const settled = editing ? !!editing.settled : false;
+      const note = editing ? (editing.note || '') : '';
+
+      const salOptions = state.salaries.filter(s => !s.hidden).map(s =>
+        `<option value="${s.id}" ${s.id === salaryId ? 'selected' : ''}>${s.name} (${s.rate}元/h)</option>`
+      ).join('');
+
+      openModal(`
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-base font-bold">${date} ${editing ? '编辑打卡' : '工时打卡'}</h3>
+          <button onclick="closeModal()" class="text-gray-400 text-sm">关闭</button>
+        </div>
+
+        <div class="flex justify-center mb-4">
+          <div class="bg-gray-100 p-1 rounded-full inline-flex text-xs font-medium">
+            <button type="button" onclick="switchPunchMode('time')" id="pm-time" class="px-4 py-1.5 rounded-full ${curMode==='time'?'bg-white shadow-sm text-gray-900':'text-gray-500'}">时间</button>
+            <button type="button" onclick="switchPunchMode('hours')" id="pm-hours" class="px-4 py-1.5 rounded-full ${curMode==='hours'?'bg-white shadow-sm text-gray-900':'text-gray-500'}">工时</button>
+            <button type="button" onclick="switchPunchMode('daily')" id="pm-daily" class="px-4 py-1.5 rounded-full ${curMode==='daily'?'bg-white shadow-sm text-gray-900':'text-gray-500'}">日结</button>
+          </div>
+        </div>
+
+        <input type="hidden" id="p-mode" value="${curMode}" />
+        <input type="hidden" id="p-edit-id" value="${editId || ''}" />
+
+        <div class="space-y-3">
+          <div>
+            <label class="text-xs text-gray-500">打卡日期</label>
+            <input id="p-date" type="date" value="${date}" class="w-full mt-1 border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
+          </div>
+
+          <div id="p-time-fields" class="grid grid-cols-2 gap-3 ${curMode==='time'?'':'hidden'}">
+            <div>
+              <label class="text-xs text-gray-500">上班时间</label>
+              <input id="p-start" type="time" value="${start}" class="w-full mt-1 border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
+            </div>
+            <div>
+              <label class="text-xs text-gray-500">下班时间</label>
+              <input id="p-end" type="time" value="${end}" class="w-full mt-1 border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
+            </div>
+            <div class="col-span-2">
+              <label class="text-xs text-gray-500">休息时长（小时）</label>
+              <input id="p-break" type="number" step="0.25" value="${breakH}" class="w-full mt-1 border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
+            </div>
+          </div>
+
+          <div id="p-hours-field" class="${curMode==='hours'?'':'hidden'}">
+            <label class="text-xs text-gray-500">工作时长（小时）</label>
+            <input id="p-hours" type="number" step="0.25" value="${hours}" class="w-full mt-1 border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
+          </div>
+
+          <div id="p-daily-field" class="${curMode==='daily'?'':'hidden'}">
+            <label class="text-xs text-gray-500">日结金额（元）</label>
+            <input id="p-daily-amount" type="number" step="0.01" value="${dailyAmount}" placeholder="输入当日收入" class="w-full mt-1 border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
+          </div>
+
+          <div id="p-salary-field" class="${curMode==='daily'?'hidden':''}">
+            <label class="text-xs text-gray-500">上班薪水</label>
+            <select id="p-salary" class="w-full mt-1 border border-gray-200 rounded-xl px-3 py-2.5 text-sm bg-white">${salOptions}</select>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3 pt-1">
+            <div class="border border-gray-200 rounded-xl px-3 py-2.5 flex items-center justify-between">
+              <span class="text-xs text-gray-600">已结算</span>
+              <label class="toggle-switch">
+                <input id="p-settled" type="checkbox" ${settled?'checked':''} />
+                <span class="toggle-slider"></span>
+              </label>
+            </div>
+            <input id="p-note" type="text" value="${note}" placeholder="备注（选填）" class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
+          </div>
+        </div>
+
+        <div class="grid ${editing ? 'grid-cols-3' : 'grid-cols-2'} gap-3 mt-5">
+          ${editing ? `<button onclick="deleteWorkRecord('${editId}')" class="py-3 rounded-xl bg-rose-50 text-rose-600 font-medium text-sm">删除</button>` : ''}
+          <button onclick="closeModal()" class="py-3 rounded-xl bg-gray-100 text-gray-700 font-medium text-sm">取消</button>
+          <button onclick="savePunch()" class="py-3 rounded-xl bg-[#1f6db2] text-white font-semibold text-sm">确定</button>
+        </div>
+      `);
+    }
+
+    function switchPunchMode(mode) {
+      document.getElementById('p-mode').value = mode;
+      ['time', 'hours', 'daily'].forEach(m => {
+        const b = document.getElementById('pm-' + m);
+        b.className = `px-4 py-1.5 rounded-full ${m===mode?'bg-white shadow-sm text-gray-900':'text-gray-500'}`;
+      });
+      document.getElementById('p-time-fields').classList.toggle('hidden', mode !== 'time');
+      document.getElementById('p-hours-field').classList.toggle('hidden', mode !== 'hours');
+      document.getElementById('p-daily-field').classList.toggle('hidden', mode !== 'daily');
+      document.getElementById('p-salary-field').classList.toggle('hidden', mode === 'daily');
+    }
+
+    function savePunch() {
+      const editId = document.getElementById('p-edit-id').value;
+      const mode = document.getElementById('p-mode').value;
+      const date = document.getElementById('p-date').value || selectedDate;
+      const settled = document.getElementById('p-settled').checked;
+      const note = document.getElementById('p-note').value.trim();
+
+      let rec = { id: editId || uid('r'), date, mode, settled, note };
+      if (mode === 'time') {
+        const start = document.getElementById('p-start').value;
+        const end = document.getElementById('p-end').value;
+        const breakHours = Number(document.getElementById('p-break').value) || 0;
+        const hours = calcTimeDiffHours(start, end, breakHours);
+        if (hours <= 0) { showToast('工作时长需大于 0'); return; }
+        rec.start = start; rec.end = end; rec.breakHours = breakHours; rec.hours = hours;
+        rec.salaryId = document.getElementById('p-salary').value;
+      } else if (mode === 'hours') {
+        const hours = Number(document.getElementById('p-hours').value) || 0;
+        if (hours <= 0) { showToast('请输入有效时长'); return; }
+        rec.hours = hours;
+        rec.salaryId = document.getElementById('p-salary').value;
+      } else {
+        rec.dailyAmount = Number(document.getElementById('p-daily-amount').value) || 0;
+        rec.hours = 0;
+      }
+
+      if (editId) {
+        const idx = state.records.findIndex(r => r.id === editId);
+        if (idx >= 0) state.records[idx] = rec;
+      } else {
+        state.records.push(rec);
+      }
+      selectedDate = date;
+      saveState(); closeModal(); renderCurrentTab(); showToast('已保存');
+    }
+
+    function openRestLeaveModal(type = 'rest') {
+      toggleFabMenu(false);
+      openModal(`
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-base font-bold">请假 / 休息</h3>
+          <button onclick="closeModal()" class="text-gray-400 text-sm">关闭</button>
+        </div>
+        <div class="space-y-3">
+          <div>
+            <label class="text-xs text-gray-500">日期</label>
+            <input id="rl-date" type="date" value="${selectedDate}" class="w-full mt-1 border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <label class="border rounded-xl p-3 flex items-center gap-2 text-sm">
+              <input type="radio" name="rl-type" value="rest" ${type==='rest'?'checked':''} /> 休息
+            </label>
+            <label class="border rounded-xl p-3 flex items-center gap-2 text-sm">
+              <input type="radio" name="rl-type" value="leave" ${type==='leave'?'checked':''} /> 请假
+            </label>
+          </div>
+          <input id="rl-note" type="text" placeholder="备注（选填）" class="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
+        </div>
+        <button onclick="saveRestLeave()" class="w-full mt-5 py-3 rounded-xl bg-[#1f6db2] text-white font-semibold">确定</button>
+      `);
+    }
+
+    function saveRestLeave() {
+      const date = document.getElementById('rl-date').value || selectedDate;
+      const mode = document.querySelector('input[name="rl-type"]:checked').value;
+      const note = document.getElementById('rl-note').value.trim();
+      state.records.push({ id: uid('r'), date, mode, hours: 0, note });
+      selectedDate = date;
+      saveState(); closeModal(); renderCurrentTab(); showToast('已记录');
+    }
+
+    function openAdjRecordModal(kind = 'allowance') {
+      toggleFabMenu(false);
+      const items = state.adjItems.filter(i => i.kind === kind && !i.hidden);
+      const opts = items.map(i => `<option value="${i.id}" data-def="${i.defaultAmount}">${i.name}</option>`).join('');
+      const firstDef = items[0]?.defaultAmount ?? '';
+
+      openModal(`
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-base font-bold">${kind === 'allowance' ? '补贴打卡' : '扣款打卡'}</h3>
+          <button onclick="closeModal()" class="text-gray-400 text-sm">关闭</button>
+        </div>
+        <div class="space-y-3">
+          <div>
+            <label class="text-xs text-gray-500">日期</label>
+            <input id="ar-date" type="date" value="${selectedDate}" class="w-full mt-1 border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
+          </div>
+          <div>
+            <label class="text-xs text-gray-500">选择项目</label>
+            <select id="ar-item" onchange="syncAdjDef()" class="w-full mt-1 border border-gray-200 rounded-xl px-3 py-2.5 text-sm bg-white">${opts}</select>
+          </div>
+          <div>
+            <label class="text-xs text-gray-500">金额（元）</label>
+            <input id="ar-amount" type="number" step="0.01" value="${firstDef}" placeholder="输入金额" class="w-full mt-1 border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
+          </div>
+          <input id="ar-note" type="text" placeholder="备注（选填）" class="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
+        </div>
+        <button onclick="saveAdjRecord('${kind}')" class="w-full mt-5 py-3 rounded-xl bg-[#1f6db2] text-white font-semibold">确定</button>
+      `);
+    }
+
+    function syncAdjDef() {
+      const sel = document.getElementById('ar-item');
+      const opt = sel.options[sel.selectedIndex];
+      document.getElementById('ar-amount').value = opt?.dataset.def || '';
+    }
+
+    function saveAdjRecord(kind) {
+      const date = document.getElementById('ar-date').value || selectedDate;
+      const itemId = document.getElementById('ar-item').value;
+      const item = state.adjItems.find(i => i.id === itemId);
+      const amount = Number(document.getElementById('ar-amount').value) || 0;
+      const note = document.getElementById('ar-note').value.trim();
+      if (!item || amount <= 0) { showToast('请输入有效金额'); return; }
+      state.adjRecords.push({ id: uid('ar'), date, itemId, kind, name: item.name, amount, settled: false, note });
+      selectedDate = date;
+      saveState(); closeModal(); renderCurrentTab(); showToast('已保存');
+    }
+
+    function openBatchModal() {
+      toggleFabMenu(false);
+      const salOpts = state.salaries.filter(s => !s.hidden).map(s => `<option value="${s.id}">${s.name} (${s.rate}元/h)</option>`).join('');
+      openModal(`
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-base font-bold">批量记工时</h3>
+          <button onclick="closeModal()" class="text-gray-400 text-sm">关闭</button>
+        </div>
+        <div class="space-y-3">
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="text-xs text-gray-500">开始日期</label>
+              <input id="b-start" type="date" value="${viewYear}-${pad2(viewMonth)}-18" class="w-full mt-1 border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
+            </div>
+            <div>
+              <label class="text-xs text-gray-500">结束日期</label>
+              <input id="b-end" type="date" value="${viewYear}-${pad2(viewMonth)}-22" class="w-full mt-1 border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
+            </div>
+          </div>
+          <div>
+            <label class="text-xs text-gray-500">每日工时（小时）</label>
+            <input id="b-hours" type="number" step="0.25" value="8" class="w-full mt-1 border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
+          </div>
+          <div>
+            <label class="text-xs text-gray-500">薪水标准</label>
+            <select id="b-sal" class="w-full mt-1 border border-gray-200 rounded-xl px-3 py-2.5 text-sm bg-white">${salOpts}</select>
+          </div>
+          <label class="flex items-center gap-2 text-xs text-gray-600 pt-1">
+            <input id="b-skip-weekend" type="checkbox" checked /> 自动跳过周六、周日
+          </label>
+        </div>
+        <button onclick="saveBatch()" class="w-full mt-5 py-3 rounded-xl bg-[#1f6db2] text-white font-semibold">批量添加</button>
+      `);
+    }
+
+    function saveBatch() {
+      const s = new Date(document.getElementById('b-start').value + 'T00:00:00');
+      const e = new Date(document.getElementById('b-end').value + 'T00:00:00');
+      const hours = Number(document.getElementById('b-hours').value) || 0;
+      const salaryId = document.getElementById('b-sal').value;
+      const skipW = document.getElementById('b-skip-weekend').checked;
+      if (isNaN(s) || isNaN(e) || s > e || hours <= 0) { showToast('请检查日期和工时'); return; }
+      let count = 0;
+      for (let d = new Date(s); d <= e; d.setDate(d.getDate() + 1)) {
+        const wd = d.getDay();
+        if (skipW && (wd === 0 || wd === 6)) continue;
+        const dateStr = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+        state.records.push({ id: uid('r'), date: dateStr, mode: 'hours', hours, salaryId, settled: false, note: '批量添加' });
+        count++;
+      }
+      saveState(); closeModal(); renderCurrentTab(); showToast(`已批量添加 ${count} 条`);
+    }
+
+    /* =====================================================================
+       5. 薪水标准管理
+    ===================================================================== */
+    function renderSalaryTab() {
+      const box = document.getElementById('salary-list-container');
+      const prefix = monthPrefix();
+      box.innerHTML = state.salaries.map(s => {
+        const recs = state.records.filter(r => r.salaryId === s.id && r.date.startsWith(prefix));
+        const h = recs.reduce((sum, r) => sum + (Number(r.hours) || 0), 0);
+        const inc = h * s.rate;
+        return `
+          <div onclick="openSalaryEditModal('${s.id}')" class="bg-white rounded-2xl p-4 shadow-sm flex items-center justify-between active:bg-gray-50">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="font-semibold text-gray-900">${s.name}</span>
+                <span class="text-[11px] px-2 py-0.5 rounded-full ${s.type==='regular'?'bg-blue-50 text-[#1f6db2]':'bg-orange-50 text-orange-600'}">${s.type==='regular'?'正班':'加班'}</span>
+                ${s.hidden ? '<span class="text-[11px] text-gray-400">已隐藏</span>' : ''}
+              </div>
+              <div class="text-xs text-gray-500 mt-1">${s.rate} 元/小时 · 本月 ${fmtNum(h,2)}h / ${fmtMoney(inc)}</div>
+            </div>
+            <span class="text-gray-300 text-lg">›</span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function openSalaryEditModal(id) {
+      const s = id ? state.salaries.find(x => x.id === id) : { name: '', type: 'overtime', rate: 25, hidden: false };
+      openModal(`
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-base font-bold">${id ? '编辑薪水' : '添加薪水'}</h3>
+          <button onclick="closeModal()" class="text-gray-400 text-sm">关闭</button>
+        </div>
+        <div class="space-y-3">
+          <div>
+            <label class="text-xs text-gray-500">名称</label>
+            <input id="sal-name" type="text" value="${s.name}" placeholder="例如：1.5X 正班" class="w-full mt-1 border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
+          </div>
+          <div>
+            <label class="text-xs text-gray-500">类型</label>
+            <select id="sal-type" class="w-full mt-1 border border-gray-200 rounded-xl px-3 py-2.5 text-sm bg-white">
+              <option value="regular" ${s.type==='regular'?'selected':''}>正班薪水</option>
+              <option value="overtime" ${s.type==='overtime'?'selected':''}>加班薪水</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-xs text-gray-500">时薪（元/小时）</label>
+            <input id="sal-rate" type="number" step="0.01" value="${s.rate}" class="w-full mt-1 border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
+          </div>
+          <label class="flex items-center gap-2 text-xs text-gray-600 pt-1">
+            <input id="sal-hidden" type="checkbox" ${s.hidden?'checked':''} /> 隐藏此薪水标准
+          </label>
+        </div>
+        <div class="grid ${id?'grid-cols-2':'grid-cols-1'} gap-3 mt-5">
+          ${id ? `<button onclick="deleteSalary('${id}')" class="py-3 rounded-xl bg-rose-50 text-rose-600 font-medium text-sm">删除</button>` : ''}
+          <button onclick="saveSalary('${id || ''}')" class="py-3 rounded-xl bg-[#1f6db2] text-white font-semibold text-sm">保存</button>
+        </div>
+      `);
+    }
+
+    function saveSalary(id) {
+      const name = document.getElementById('sal-name').value.trim();
+      const type = document.getElementById('sal-type').value;
+      const rate = Number(document.getElementById('sal-rate').value) || 0;
+      const hidden = document.getElementById('sal-hidden').checked;
+      if (!name || rate <= 0) { showToast('请填写名称和有效时薪'); return; }
+      if (id) {
+        const idx = state.salaries.findIndex(x => x.id === id);
+        if (idx >= 0) state.salaries[idx] = { ...state.salaries[idx], name, type, rate, hidden };
+      } else {
+        state.salaries.push({ id: uid('s'), name, type, rate, hidden });
+      }
+      saveState(); closeModal(); renderSalaryTab(); showToast('已保存');
+    }
+
+    function deleteSalary(id) {
+      state.salaries = state.salaries.filter(s => s.id !== id);
+      saveState(); closeModal(); renderSalaryTab(); showToast('已删除');
+    }
+
+    /* =====================================================================
+       6. 补扣预设管理
+    ===================================================================== */
+    function setAdjFilter(hidden) {
+      adjFilterHidden = hidden;
+      document.getElementById('adj-tab-active').className = `px-5 py-1 rounded-full ${!hidden?'bg-white shadow-sm text-gray-900':'text-gray-500'}`;
+      document.getElementById('adj-tab-hidden').className = `px-5 py-1 rounded-full ${hidden?'bg-white shadow-sm text-gray-900':'text-gray-500'}`;
+      renderAdjTab();
+    }
+
+    function renderAdjTab() {
+      const box = document.getElementById('adj-list-container');
+      const items = state.adjItems.filter(i => !!i.hidden === adjFilterHidden);
+      if (items.length === 0) {
+        box.innerHTML = `<div class="bg-white rounded-2xl p-6 text-center text-sm text-gray-400 shadow-sm">暂无项目</div>`;
+        return;
+      }
+      box.innerHTML = items.map(i => `
+        <div onclick="openAdjItemModal('${i.id}')" class="bg-white rounded-2xl px-4 py-3.5 shadow-sm flex items-center justify-between active:bg-gray-50">
+          <div class="flex items-center gap-2">
+            <span class="font-medium text-gray-900">${i.name}</span>
+            <span class="text-[11px] px-2 py-0.5 rounded text-white font-medium ${i.kind==='allowance'?'bg-emerald-500':'bg-rose-500'}">${i.kind==='allowance'?'补贴':'扣款'}</span>
+          </div>
+          <div class="text-xs text-gray-400">${i.defaultAmount !== '' ? '默认值：' + Number(i.defaultAmount).toFixed(2) + '元' : ''}</div>
+        </div>
+      `).join('');
+    }
+
+    function openAdjItemModal(id) {
+      const it = id ? state.adjItems.find(x => x.id === id) : { name: '', kind: 'allowance', defaultAmount: '', hidden: false };
+      openModal(`
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-base font-bold">${id ? '编辑补扣项' : '添加补扣项'}</h3>
+          <button onclick="closeModal()" class="text-gray-400 text-sm">关闭</button>
+        </div>
+        <div class="space-y-3">
+          <input id="ai-name" type="text" value="${it.name}" placeholder="名称（如：全勤奖、食堂）" class="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
+          <select id="ai-kind" class="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm bg-white">
+            <option value="allowance" ${it.kind==='allowance'?'selected':''}>补贴</option>
+            <option value="deduction" ${it.kind==='deduction'?'selected':''}>扣款</option>
+          </select>
+          <input id="ai-def" type="number" step="0.01" value="${it.defaultAmount}" placeholder="默认金额（可留空）" class="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
+          <label class="flex items-center gap-2 text-xs text-gray-600 pt-1">
+            <input id="ai-hidden" type="checkbox" ${it.hidden?'checked':''} /> 隐藏此项目
+          </label>
+        </div>
+        <div class="grid ${id?'grid-cols-2':'grid-cols-1'} gap-3 mt-5">
+          ${id ? `<button onclick="deleteAdjItem('${id}')" class="py-3 rounded-xl bg-rose-50 text-rose-600 font-medium text-sm">删除</button>` : ''}
+          <button onclick="saveAdjItem('${id || ''}')" class="py-3 rounded-xl bg-[#1f6db2] text-white font-semibold text-sm">保存</button>
+        </div>
+      `);
+    }
+
+    function saveAdjItem(id) {
+      const name = document.getElementById('ai-name').value.trim();
+      const kind = document.getElementById('ai-kind').value;
+      const defRaw = document.getElementById('ai-def').value;
+      const defaultAmount = defRaw === '' ? '' : Number(defRaw);
+      const hidden = document.getElementById('ai-hidden').checked;
+      if (!name) { showToast('请输入名称'); return; }
+      if (id) {
+        const idx = state.adjItems.findIndex(x => x.id === id);
+        if (idx >= 0) state.adjItems[idx] = { ...state.adjItems[idx], name, kind, defaultAmount, hidden };
+      } else {
+        state.adjItems.push({ id: uid('ai'), name, kind, defaultAmount, hidden });
+      }
+      saveState(); closeModal(); renderAdjTab(); showToast('已保存');
+    }
+
+    function deleteAdjItem(id) {
+      state.adjItems = state.adjItems.filter(x => x.id !== id);
+      saveState(); closeModal(); renderAdjTab(); showToast('已删除');
+    }
+
+    /* =====================================================================
+       7. 统计页（15 格汇总 + 双圆环图 + 双趋势图 + 补扣汇总）
+    ===================================================================== */
+    function setStatsPeriod(p) {
+      statsPeriod = p;
+      document.querySelectorAll('.stats-period-btn').forEach(btn => {
+        const active = btn.dataset.period === p;
+        btn.className = `stats-period-btn px-3.5 py-1 rounded-full ${active?'bg-white shadow-sm text-gray-900':'text-gray-500'}`;
+      });
+      renderStats();
+    }
+
+    function renderStats() {
+      const prefix = statsPeriod === 'year' ? String(viewYear) : monthPrefix();
+      document.getElementById('stats-date-label').textContent = statsPeriod === 'year' ? `${viewYear}年` : `${viewYear}年${viewMonth}月`;
+      const data = getPeriodData(prefix);
+
+      let regH = 0, otH = 0, regInc = 0, otInc = 0;
+      const regDays = new Set(), otDays = new Set(), attendDays = new Set();
+      let restCnt = 0, leaveCnt = 0;
+
+      const bySalaryHours = {};
+      const bySalaryInc = {};
+      const bySalaryCnt = {};
+
+      data.workRecs.forEach(r => {
+        if (r.mode === 'rest') { restCnt++; return; }
+        if (r.mode === 'leave') { leaveCnt++; return; }
+        attendDays.add(r.date);
+        const sal = getSalaryById(r.salaryId);
+        const inc = getRecordIncome(r);
+        const h = Number(r.hours) || 0;
+        const sName = sal ? sal.name : '其他';
+        bySalaryHours[sName] = (bySalaryHours[sName] || 0) + h;
+        bySalaryInc[sName] = (bySalaryInc[sName] || 0) + inc;
+        bySalaryCnt[sName] = (bySalaryCnt[sName] || 0) + 1;
+
+        if (sal && sal.type === 'regular') {
+          regH += h; regInc += inc; regDays.add(r.date);
+        } else {
+          otH += h; otInc += inc; otDays.add(r.date);
+        }
+      });
+
+      const avgH = attendDays.size ? data.totalHours / attendDays.size : 0;
+
+      // 15 格汇总
+      const cells = [
+        ['正班工时', regH.toFixed(2) + 'h', 'text-[#1f6db2]'],
+        ['加班工时', otH.toFixed(2) + 'h', 'text-[#1f6db2]'],
+        ['总工时', data.totalHours.toFixed(2) + 'h', 'text-[#1f6db2]'],
+        ['正班天数', regDays.size + '天', 'text-[#1f6db2]'],
+        ['加班天数', otDays.size + '天', 'text-[#1f6db2]'],
+        ['日均工时', avgH.toFixed(2) + 'h', 'text-[#1f6db2]'],
+        ['出勤天数', attendDays.size + '天', 'text-[#1f6db2]'],
+        ['请假次数', leaveCnt + '次', 'text-[#1f6db2]'],
+        ['休息次数', restCnt + '次', 'text-[#1f6db2]'],
+        ['正班收入', fmtMoney(regInc), 'text-[#1f6db2]'],
+        ['加班收入', fmtMoney(otInc), 'text-[#1f6db2]'],
+        ['工时收入', fmtMoney(data.workIncome), 'text-[#1f6db2]'],
+        ['补贴金额', fmtMoney(data.allowance), 'text-[#1f6db2]'],
+        ['扣款金额', fmtMoney(data.deduction), 'text-rose-500'],
+        ['总收入', fmtMoney(data.totalIncome), 'text-[#1f6db2]'],
+      ];
+      document.getElementById('stats-grid').innerHTML = cells.map(([label, val, cls]) => `
+        <div>
+          <div class="text-[11px] text-gray-500 mb-1">${label}</div>
+          <div class="text-sm font-bold ${cls}">${val}</div>
+        </div>
+      `).join('');
+
+      // 薪水分布圆环图
+      const incEntries = [
+        ...Object.entries(bySalaryInc).map(([k, v]) => ({ label: k, val: v })),
+        ...(data.allowance > 0 ? [{ label: '补贴', val: data.allowance }] : []),
+        ...(data.deduction > 0 ? [{ label: '扣款', val: data.deduction }] : []),
+      ].sort((a, b) => b.val - a.val);
+      const colors = ['#82c96c', '#f7cc5c', '#ec5f5f', '#64b8de', '#f28b50', '#9ca3af'];
+
+      if (incomeDonutChart) incomeDonutChart.destroy();
+      incomeDonutChart = new Chart(document.getElementById('chart-income-donut'), {
+        type: 'doughnut',
+        data: {
+          labels: incEntries.map(e => e.label),
+          datasets: [{ data: incEntries.map(e => Number(e.val.toFixed(2))), backgroundColor: colors, borderWidth: 0 }]
+        },
+        options: { cutout: '58%', plugins: { legend: { display: false } } }
+      });
+
+      const incSum = incEntries.reduce((s, e) => s + e.val, 0) || 1;
+      document.getElementById('income-dist-bars').innerHTML = incEntries.map((e, idx) => {
+        const pct = (e.val / incSum * 100).toFixed(2);
+        return `
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="font-medium text-gray-800">${e.label} ${fmtMoney(e.val)}</span>
+              <span class="text-gray-400">${pct}%</span>
+            </div>
+            <div class="w-full h-2.5 bg-gray-100 rounded-full overflow-hidden">
+              <div class="h-full rounded-full" style="width:${pct}%;background:${colors[idx%colors.length]}"></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // 工时分布圆环图
+      const hEntries = Object.entries(bySalaryHours).map(([k, v]) => ({ label: k, val: v })).sort((a, b) => b.val - a.val);
+      if (hoursDonutChart) hoursDonutChart.destroy();
+      hoursDonutChart = new Chart(document.getElementById('chart-hours-donut'), {
+        type: 'doughnut',
+        data: {
+          labels: hEntries.map(e => e.label),
+          datasets: [{ data: hEntries.map(e => Number(e.val.toFixed(2))), backgroundColor: colors, borderWidth: 0 }]
+        },
+        options: { cutout: '58%', plugins: { legend: { display: false } } }
+      });
+      const hSum = hEntries.reduce((s, e) => s + e.val, 0) || 1;
+      document.getElementById('hours-dist-bars').innerHTML = hEntries.map((e, idx) => {
+        const pct = (e.val / hSum * 100).toFixed(2);
+        return `
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="font-medium text-gray-800">${e.label} ${fmtNum(e.val,2)}h ${bySalaryCnt[e.label]||0}次</span>
+              <span class="text-gray-400">${pct}%</span>
+            </div>
+            <div class="w-full h-2.5 bg-gray-100 rounded-full overflow-hidden">
+              <div class="h-full rounded-full" style="width:${pct}%;background:${colors[idx%colors.length]}"></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // 结算汇总
+      const settledMap = {};
+      data.workRecs.forEach(r => {
+        if (r.mode === 'rest' || r.mode === 'leave') return;
+        const name = getSalaryById(r.salaryId)?.name || '其他';
+        if (!settledMap[name]) settledMap[name] = { total: 0, settled: 0, cnt: 0, isNeg: false };
+        const inc = getRecordIncome(r);
+        settledMap[name].total += inc;
+        if (r.settled) settledMap[name].settled += inc;
+        settledMap[name].cnt++;
+      });
+      document.getElementById('settlement-summary').innerHTML = Object.entries(settledMap).map(([name, v]) => `
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-medium text-gray-800">${name} <span class="text-[#1f6db2]">${fmtMoney(v.settled)}</span></span>
+          <span class="text-gray-400">${fmtMoney(v.total)} / ${v.cnt}次</span>
+        </div>
+      `).join('') || '<div class="text-xs text-gray-400 text-center">暂无结算数据</div>';
+
+      // 周趋势（简单按日分组成 4 段）
+      const labels = ['第1周', '第2周', '第3周', '第4周', '第5周'];
+      const wHours = [0, 0, 0, 0, 0];
+      const wInc = [0, 0, 0, 0, 0];
+      data.workRecs.forEach(r => {
+        const day = Number(r.date.split('-')[2]) || 1;
+        const idx = Math.min(4, Math.floor((day - 1) / 7));
+        wHours[idx] += Number(r.hours) || 0;
+        wInc[idx] += getRecordIncome(r);
+      });
+      data.adjRecs.forEach(a => {
+        const day = Number(a.date.split('-')[2]) || 1;
+        const idx = Math.min(4, Math.floor((day - 1) / 7));
+        wInc[idx] += a.kind === 'allowance' ? (Number(a.amount)||0) : -(Number(a.amount)||0);
+      });
+
+      if (hoursTrendChart) hoursTrendChart.destroy();
+      hoursTrendChart = new Chart(document.getElementById('chart-hours-trend'), {
+        type: 'line',
+        data: { labels, datasets: [{ data: wHours, borderColor: '#2aa876', tension: 0.4, pointRadius: 2, fill: false }] },
+        options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } }
+      });
+
+      if (incomeTrendChart) incomeTrendChart.destroy();
+      incomeTrendChart = new Chart(document.getElementById('chart-income-trend'), {
+        type: 'line',
+        data: { labels, datasets: [{ data: wInc.map(v => Number(v.toFixed(0))), borderColor: '#2aa876', tension: 0.4, pointRadius: 2, fill: false }] },
+        options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } }
+      });
+
+      // 补扣汇总
+      const adjByName = {};
+      data.adjRecs.forEach(a => {
+        if (!adjByName[a.name]) adjByName[a.name] = { kind: a.kind, sum: 0 };
+        adjByName[a.name].sum += Number(a.amount) || 0;
+      });
+      document.getElementById('stats-adj-grid').innerHTML = Object.entries(adjByName).map(([name, v]) => `
+        <div>
+          <div class="text-[11px] text-gray-500 mb-1 truncate">${name}</div>
+          <div class="text-sm font-bold ${v.kind==='allowance'?'text-[#1f6db2]':'text-rose-500'}">${v.kind==='allowance'?'':'-'}${fmtMoney(v.sum)}</div>
+        </div>
+      `).join('') || '<div class="col-span-3 text-xs text-gray-400">暂无补扣记录</div>';
+    }
+
+    /* =====================================================================
+       8. 明细导出 & JSON 备份/恢复 & 去重
+    ===================================================================== */
+    function openExportModal() {
+      const prefix = monthPrefix();
+      const data = getPeriodData(prefix);
+      const timeRows = data.workRecs.filter(r => r.mode !== 'rest' && r.mode !== 'leave').map(r => `
+        <tr class="border-b border-gray-100 text-xs">
+          <td class="py-2">${r.date}</td>
+          <td class="py-2">${r.start || '-'}</td>
+          <td class="py-2">${r.end || '-'}</td>
+          <td class="py-2">${fmtNum(r.hours, 2)}h</td>
+        </tr>
+      `).join('');
+
+      const adjRows = data.adjRecs.map(a => `
+        <tr class="border-b border-gray-100 text-xs">
+          <td class="py-2">${a.date}</td>
+          <td class="py-2">${a.kind==='allowance'?'补贴':'扣款'}</td>
+          <td class="py-2">${a.name}</td>
+          <td class="py-2 font-semibold ${a.kind==='allowance'?'text-[#1f6db2]':'text-rose-500'}">${a.kind==='allowance'?'':'-'}${fmtNum(a.amount,2)}元</td>
+        </tr>
+      `).join('');
+
+      openModal(`
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-base font-bold">明细数据及导出 (${viewYear}年${viewMonth}月)</h3>
+          <button onclick="closeModal()" class="text-gray-400 text-sm">关闭</button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 mb-3">
+          <button onclick="exportCsv('time')" class="py-2.5 rounded-xl bg-[#1f6db2] text-white text-xs font-semibold">导出工时 CSV</button>
+          <button onclick="exportCsv('adj')" class="py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold">导出补扣 CSV</button>
+        </div>
+
+        <div class="bg-gray-100 p-1 rounded-full grid grid-cols-2 text-xs font-medium mb-3">
+          <button id="exp-tab-time" onclick="switchExpTab('time')" class="py-1.5 rounded-full bg-white shadow-sm text-gray-900">按时间</button>
+          <button id="exp-tab-adj" onclick="switchExpTab('adj')" class="py-1.5 rounded-full text-gray-500">按补扣</button>
+        </div>
+
+        <div id="exp-table-time" class="max-h-60 overflow-y-auto">
+          <table class="w-full text-left">
+            <thead class="text-xs text-gray-400 border-b"><tr><th class="py-2">日期</th><th>上班</th><th>下班</th><th>工时</th></tr></thead>
+            <tbody>${timeRows || '<tr><td colspan="4" class="py-4 text-center text-xs text-gray-400">暂无记录</td></tr>'}</tbody>
+          </table>
+        </div>
+        <div id="exp-table-adj" class="hidden max-h-60 overflow-y-auto">
+          <table class="w-full text-left">
+            <thead class="text-xs text-gray-400 border-b"><tr><th class="py-2">日期</th><th>类型</th><th>名称</th><th>金额</th></tr></thead>
+            <tbody>${adjRows || '<tr><td colspan="4" class="py-4 text-center text-xs text-gray-400">暂无记录</td></tr>'}</tbody>
+          </table>
+        </div>
+      `);
+    }
+
+    function switchExpTab(t) {
+      document.getElementById('exp-table-time').classList.toggle('hidden', t !== 'time');
+      document.getElementById('exp-table-adj').classList.toggle('hidden', t !== 'adj');
+      document.getElementById('exp-tab-time').className = `py-1.5 rounded-full ${t==='time'?'bg-white shadow-sm text-gray-900':'text-gray-500'}`;
+      document.getElementById('exp-tab-adj').className = `py-1.5 rounded-full ${t==='adj'?'bg-white shadow-sm text-gray-900':'text-gray-500'}`;
+    }
+
+    function downloadFile(filename, content, mime) {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = filename;
+      document.body.appendChild(a); a.click(); a.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    function exportCsv(type) {
+      const prefix = monthPrefix();
+      const data = getPeriodData(prefix);
+      let csv = '\uFEFF';
+      if (type === 'time') {
+        csv += '日期,模式,上班时间,下班时间,休息(h),工时(h),薪水标准,收入(元),备注\n';
+        data.workRecs.forEach(r => {
+          const sal = getSalaryById(r.salaryId)?.name || '';
+          csv += `${r.date},${r.mode},${r.start||''},${r.end||''},${r.breakHours||0},${r.hours||0},"${sal}",${getRecordIncome(r).toFixed(2)},"${r.note||''}"\n`;
+        });
+        downloadFile(`工时明细_${prefix}.csv`, csv, 'text/csv;charset=utf-8;');
+      } else {
+        csv += '日期,类型,名称,金额(元),备注\n';
+        data.adjRecs.forEach(a => {
+          csv += `${a.date},${a.kind==='allowance'?'补贴':'扣款'},"${a.name}",${a.kind==='allowance'?'':'-'}${Number(a.amount).toFixed(2)},"${a.note||''}"\n`;
+        });
+        downloadFile(`补扣明细_${prefix}.csv`, csv, 'text/csv;charset=utf-8;');
+      }
+      showToast('已开始下载 CSV');
+    }
+
+    function exportJsonBackup() {
+      downloadFile(`极简记工时备份_${viewYear}${pad2(viewMonth)}.json`, JSON.stringify(state, null, 2), 'application/json');
+      showToast('备份已导出');
+    }
+
+    function importJsonBackup(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          if (!parsed.records || !parsed.salaries) throw new Error('格式不正确');
+          state = parsed;
+          saveState();
+          renderCurrentTab();
+          showToast('备份导入成功');
+        } catch (e) {
+          showToast('导入失败：JSON 格式无效');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function dedupeRecords() {
+      const seen = new Set();
+      const before = state.records.length;
+      state.records = state.records.filter(r => {
+        const key = `${r.date}|${r.mode}|${r.start||''}|${r.end||''}|${r.hours||0}|${r.salaryId||''}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+      saveState();
+      renderCurrentTab();
+      showToast(`已清理 ${before - state.records.length} 条重复记录`);
+    }
+
+    function confirmResetDemo() {
+      openModal(`
+        <h3 class="text-base font-bold mb-2">重置为示例数据</h3>
+        <p class="text-sm text-gray-500 mb-5">这会覆盖当前本地数据，恢复到 2026年12月 的初始示例数据，确定继续吗？</p>
+        <div class="grid grid-cols-2 gap-3">
+          <button onclick="closeModal()" class="py-3 rounded-xl bg-gray-100 text-gray-700 font-medium">取消</button>
+          <button onclick="resetDemo()" class="py-3 rounded-xl bg-rose-500 text-white font-semibold">确定重置</button>
+        </div>
+      `);
+    }
+
+    function resetDemo() {
+      state = getDemoData();
+      viewYear = 2026; viewMonth = 12; selectedDate = '2026-12-01';
+      saveState(); closeModal(); renderCurrentTab(); showToast('已恢复示例数据');
+    }
+
+    // 初始化渲染
+    renderHome();
+  </script>
+</body>
+</html>
